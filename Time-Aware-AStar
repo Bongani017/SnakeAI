@@ -1,0 +1,95 @@
+import java.io.*;
+import java.util.*;
+
+public class Snake {
+
+    // ================= PARAMETERS =================
+
+    static double TW = 0.85;
+    static double TO = 0.38;
+    static double EAT = 2400;
+    static double AW = 1900;
+    static double AL = 750;
+    static double KILL = 110;
+    static double MINW = 0.48;
+    static double DEATH = -1e9;
+
+    static int WAIT_T = 2;
+    static int WAIT_S = 0;
+    static int NEEDM = 7;
+    static int NEARD = 6;
+
+    // Leave a substantial margin below the 50 ms engine deadline.
+    static long BUDGET_NS = 30_000_000L;
+
+    static void applyParams() {
+        String p = System.getenv("SNAKE_PARAMS");
+        if (p == null || p.isEmpty()) return;
+
+        for (String kv : p.split(",")) {
+            String[] a = kv.split("=");
+            if (a.length != 2) continue;
+
+            double v = Double.parseDouble(a[1]);
+
+            switch (a[0].trim()) {
+                case "TW": TW = v; break;
+                case "TO": TO = v; break;
+                case "EAT": EAT = v; break;
+                case "AW": AW = v; break;
+                case "AL": AL = v; break;
+                case "KILL": KILL = v; break;
+                case "MINW": MINW = v; break;
+                case "WAIT_T": WAIT_T = (int)v; break;
+                case "WAIT_S": WAIT_S = (int)v; break;
+                case "NEEDM": NEEDM = (int)v; break;
+                case "NEARD": NEARD = (int)v; break;
+                default: break;
+            }
+        }
+    }
+
+    // ================= BOARD GEOMETRY =================
+
+    static int W = 35, H = 35, N = W * H;
+    static int[] NB;
+
+    static void initGeometry(int w, int h) {
+        W = w;
+        H = h;
+        N = w * h;
+
+        NB = new int[N * 4];
+
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                int c = y * W + x;
+
+                NB[c * 4] =
+                    ((y + H - 1) % H) * W + x;
+
+                NB[c * 4 + 1] =
+                    ((y + 1) % H) * W + x;
+
+                NB[c * 4 + 2] =
+                    y * W + (x + W - 1) % W;
+
+                NB[c * 4 + 3] =
+                    y * W + (x + 1) % W;
+            }
+        }
+
+        fa = new int[N];
+        claim = new int[N];
+        ctime = new int[N];
+
+        candStamp = new int[N];
+        candOwner = new int[N];
+        candLen = new int[N];
+        candList = new int[N];
+
+        curCell = new int[N];
+        curOwn = new int[N];
+        nxtCell = new int[N];
+        nxtOwn = new int[N];
+        delMask = new int[N];
