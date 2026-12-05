@@ -1,0 +1,96 @@
+import java.io.*;
+import java.util.*;
+
+// ADAPTIVE VORONOI V13 EXITS
+// Aggressive food routing + A* + time-aware Voronoi
+// + length-sensitive collision risk.
+// No patrol waiting. Complete immediate safety checks before timed search.
+
+public class Snake {
+
+    static double TW = 1.0;
+    static double TO = 0.30;
+    static double EAT = 1700;
+    static double AW = 1400;
+    static double AL = 600;
+    static double KILL = 60;
+    static double MINW = 0.5;
+    static double DEATH = -100000;
+
+    static int WAIT_T = 2;
+    static int WAIT_S = 0;
+    static int NEEDM = 6;
+    static int NEARD = 5;
+
+    static long BUDGET_NS = 21_000_000L;
+    static final long WARM_NS = 500_000_000L;
+
+    static void applyParams() {
+        String p = System.getenv("SNAKE_PARAMS");
+        if (p == null || p.isEmpty()) return;
+
+        for (String kv : p.split(",")) {
+            String[] a = kv.split("=");
+            if (a.length != 2) continue;
+
+            double v;
+            try {
+                v = Double.parseDouble(a[1]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+
+            if (!Double.isFinite(v)) continue;
+
+            switch (a[0].trim()) {
+                case "TW": TW = v; break;
+                case "TO": TO = v; break;
+                case "EAT": EAT = v; break;
+                case "AW": AW = v; break;
+                case "AL": AL = v; break;
+                case "KILL": KILL = v; break;
+
+                case "MINW":
+                    MINW = Math.max(0, Math.min(1, v));
+                    break;
+
+                case "WAIT_T":
+                    WAIT_T = Math.max(0, Math.min(20, (int)v));
+                    break;
+
+                case "WAIT_S":
+                    WAIT_S = Math.max(0, Math.min(20, (int)v));
+                    break;
+
+                case "NEEDM":
+                    NEEDM = Math.max(0, (int)v);
+                    break;
+
+                case "NEARD":
+                    NEARD = Math.max(2, (int)v);
+                    break;
+            }
+        }
+    }
+
+    // ============================================================
+    // GEOMETRY
+    // ============================================================
+
+    static int W = 35;
+    static int H = 35;
+    static int N = W * H;
+
+    static int[] NB;
+
+    static int[] fa, claim, ctime;
+    static int[] candStamp, candOwner, candLen, candList;
+    static int[] curCell, curOwn, nxtCell, nxtOwn, delMask;
+
+    static int[] occ;
+    static int occStamp = 0;
+
+    static final int DT = 1600;
+
+    static int[] dHead, dHeadStamp;
+    static int[] dNext, dCell, dOwn;
