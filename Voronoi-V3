@@ -1,0 +1,160 @@
+        int reached = 0;
+        for (int depth = 1; depth <= 12; depth++) {
+            long dStart = System.nanoTime();
+            timedOut = false;
+            double[] cur = new double[4];
+            Arrays.fill(cur, -1e18);
+            double alpha = -1e18;
+            for (int q = 0; q < 4; q++) {
+                int d = ord[q];
+                if (!legal[d]) continue;
+                int nm = nb[headCell][d];
+                double v = duelEn(nm, eh, 0, depth, rootLen, el, false, b2[d], alpha - 1, 1e18);
+                if (timedOut) break;
+                cur[d] = v;
+                if (v > alpha) alpha = v;
+            }
+            if (timedOut) break;
+            result = cur; reached = depth;
+            // order next iteration best-first
+            final double[] rr = cur;
+            Integer[] o2 = {0, 1, 2, 3};
+            Arrays.sort(o2, (a, b) -> Double.compare(rr[b], rr[a]));
+            for (int q = 0; q < 4; q++) ord[q] = o2[q];
+            long now = System.nanoTime();
+            if (now + (now - dStart) * 3 > deadline) break;
+        }
+        if (result == null) return -1;
+        int best = -1;
+        for (int d = 0; d < 4; d++) if (legal[d] && (best < 0 || result[d] > result[best])) best = d;
+        if (DBG) System.err.println("duel depth " + reached + " res " + Arrays.toString(result));
+        return best;
+    }
+
+    double duelMy(int mh, int eh, int t, int depth, int mLen, int eLen, boolean gone, double reward, double alpha, double beta) {
+        if (System.nanoTime() > deadline) { timedOut = true; return 0; }
+        if (depth == 0) return reward + evalDuel(mh, eh, t, mLen, eLen, gone);
+        double best = -1e18; boolean any = false;
+        for (int d = 0; d < 4; d++) {
+            int nm = nb[mh][d];
+            if (veff(nm) > t + 1) continue;
+            any = true;
+            double v = duelEn(nm, eh, t, depth, mLen, eLen, gone, reward, alpha, beta);
+            if (timedOut) return 0;
+            if (v > best) { best = v; if (best > alpha) alpha = best; if (alpha >= beta) break; }
+        }
+        if (!any) return reward - DEATH + t * 100;
+        return best;
+    }
+
+    /** enemy answers my move nm (positions at time t, moving to t+1) */
+    double duelEn(int nm, int eh, int t, int depth, int mLen, int eLen, boolean gone, double reward, double alpha, double beta) {
+        if (eh < 0) return duelChild(nm, -1, t, depth, mLen, eLen, gone, reward, alpha, beta);
+        double worst = 1e18; boolean any = false;
+        for (int e = 0; e < 4; e++) {
+            int en = nb[eh][e];
+            if (veff(en) > t + 1) continue;
+            any = true;
+            double v;
+            if (en == nm) {
+                if (mLen > eLen) v = duelChild(nm, -1, t, depth, mLen, eLen, gone, reward + KILLV * Math.pow(DISC, t), alpha, beta);
+                else v = reward - DEATH + t * 100;
+            } else v = duelChild(nm, en, t, depth, mLen, eLen, gone, reward, alpha, beta);
+            if (timedOut) return 0;
+            if (v < worst) { worst = v; if (worst < beta) beta = worst; if (alpha >= beta) break; }
+        }
+        if (!any) return duelChild(nm, -1, t, depth, mLen, eLen, gone, reward + KILLV * Math.pow(DISC, t), alpha, beta);
+        return worst;
+    }
+
+    double duelChild(int nm, int en, int t, int depth, int mLen, int eLen, boolean gone, double reward, double alpha, double beta) {
+        boolean myEat = !gone && nm == apple;
+        boolean enEat = !gone && en >= 0 && en == apple;
+        double r = reward;
+        int ml = mLen, el = eLen; boolean g = gone;
+        int oe = eatT;
+        if (myEat) { r += EAT * Math.pow(DISC, t); ml += 5; g = true; if (eatT == INF && FIXGROW == 1) eatT = t + 1; }
+        if (enEat) { r -= STEAL * Math.pow(DISC, t); el += 5; g = true; }
+        int sv = vac[nm]; block(nm, t + 1);
+        int se = 0; if (en >= 0) { se = vac[en]; block(en, t + 1); }
+        double v = duelMy(nm, en, t + 1, depth - 1, ml, el, g, r, alpha, beta);
+        if (en >= 0) { vac[en] = se; occFrom[en] = INF; }
+        vac[nm] = sv; occFrom[nm] = INF;
+        eatT = oe;
+        return v;
+    }
+
+    double evalDuel(int mh, int eh, int t, int ml, int el, boolean gone) {
+        int[] arr = evArr;
+        int qt = bfsQ(mh, t, arr);
+        int qe = 0;
+        if (eh >= 0) {
+            int qh = 0;
+            dynArr[eh] = t; queue2b[qe++] = eh;
+            while (qh < qe) {
+                int c = queue2b[qh++];
+                int tt = dynArr[c] + 1;
+                for (int d = 0; d < 4; d++) {
+                    int n = nb[c][d];
+                    if (dynArr[n] < INF || veff(n) > tt) continue;
+                    dynArr[n] = tt; queue2b[qe++] = n;
+                }
+            }
+        }
+        int terr = 0;
+        for (int i = 0; i < qt; i++) {
+            int c = queue[i];
+            int a = arr[c], o = othArr[c], dy = dynArr[c];
+            int e = Math.min(o, dy);
+            int elen = dy < o ? el : (dy > o ? othLen[c] : Math.max(el, othLen[c]));
+            if (a < e || (a == e && ml > elen)) terr++;
+        }
+        double s = terr;
+        int need = ml + MARGIN;
+        if (qt < need) s -= (need - qt) * SPACE;
+        if (eh >= 0 && TRAP > 0) {
+            int needE = el + MARGIN;
+            if (qe < needE) s += (needE - qe) * TRAP;
+        }
+        if (!gone && arr[apple] < INF) {
+            int ta = arr[apple], te = Math.min(othArr[apple], dynArr[apple]);
+            int elen = dynArr[apple] <= othArr[apple] ? Math.max(el, dynArr[apple] == othArr[apple] ? othLen[apple] : 0) : othLen[apple];
+            boolean win = ta < te || (ta == te && ml > elen);
+            if (win) s += Math.max(0, AP - AD * (ta - t + 1));
+            else s += Math.max(0, 40 - (ta - t + 1));
+        }
+        for (int i = 0; i < qt; i++) arr[queue[i]] = INF;
+        for (int i = 0; i < qe; i++) dynArr[queue2b[i]] = INF;
+        return s;
+    }
+
+    boolean near(int from, int c, int steps) {
+        int fx = from % W, fy = from / W, cx = c % W, cy = c / W;
+        int dx = Math.abs(fx - cx); dx = Math.min(dx, W - dx);
+        int dy = Math.abs(fy - cy); dy = Math.min(dy, H - dy);
+        return dx + dy <= steps;
+    }
+
+    double eval(int h, int t, boolean ate, int len) {
+        int[] arr = evArr;
+        int qt = bfsQ(h, t, arr);
+        int[] ea = enArr;
+        if (ENBLK == 1 && t >= 1) ea = enemyTimes();
+        int terr = 0;
+        boolean tm = tieMine;
+        boolean lose = false;
+        if (!ate) {
+            int ta = arr[apple], te = ea[apple];
+            lose = !(ta < te || (ta == te && (FIXTIE == 1 ? len > enLenAt[apple] : tm)));
+        }
+        boolean antic = ANTIC > 0 && lose && appArr[apple] < INF;
+        for (int i = 0; i < qt; i++) {
+            int c = queue[i];
+            int a = arr[c];
+            int e = ea[c];
+            if (antic && appArr[c] < e) {
+                if (a < appArr[c]) terr++;
+                continue;
+            }
+            if (a < e || (a == e && (FIXTIE == 1 ? len > enLenAt[c] : tm))) terr++;
+        }
